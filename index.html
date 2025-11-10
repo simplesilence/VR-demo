@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>360度全景看房 - Three.js</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Microsoft YaHei', sans-serif;
+            background: #1a1a1a;
+            color: white;
+            overflow: hidden;
+        }
+        
+        #container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+        }
+        
+        #viewer-container {
+            width: 100%;
+            height: 100%;
+            cursor: grab;
+        }
+        
+        #viewer-container:active {
+            cursor: grabbing;
+        }
+        
+        /* 控制面板 */
+        #controls {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.7);
+            padding: 15px 25px;
+            border-radius: 25px;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            display: flex;
+            gap: 15px;
+            align-items: center;
+        }
+        
+        .control-btn {
+            background: rgba(255, 255, 255, 0.1);
+            border: none;
+            color: white;
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+            transition: all 0.3s ease;
+        }
+        
+        .control-btn:hover {
+            background: rgba(255, 255, 255, 0.2);
+            transform: scale(1.1);
+        }
+        
+        .control-btn.active {
+            background: #4cc9f0;
+            color: #000;
+        }
+        
+        /* 场景选择 */
+        #scene-selector {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 15px;
+            border-radius: 10px;
+            backdrop-filter: blur(10px);
+            max-width: 200px;
+        }
+        
+        .scene-btn {
+            background: rgba(255, 255, 255, 0.1);
+            border: none;
+            color: white;
+            padding: 8px 15px;
+            margin: 5px;
+            border-radius: 20px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-size: 12px;
+        }
+        
+        .scene-btn:hover {
+            background: rgba(255, 255, 255, 0.2);
+        }
+        
+        .scene-btn.active {
+            background: #4cc9f0;
+            color: #000;
+        }
+        
+        /* 加载界面 */
+        #loading {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: #1a1a1a;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+        }
+        
+        .loader {
+            width: 50px;
+            height: 50px;
+            border: 3px solid rgba(255, 255, 255, 0.3);
+            border-top: 3px solid #4cc9f0;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 20px;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        /* 提示信息 */
+        #instructions {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 15px;
+            border-radius: 10px;
+            backdrop-filter: blur(10px);
+            max-width: 300px;
+            font-size: 14px;
+            line-height: 1.5;
+        }
+        
+        .hotspot {
+            position: absolute;
+            width: 30px;
+            height: 30px;
+            background: rgba(76, 201, 240, 0.8);
+            border: 2px solid white;
+            border-radius: 50%;
+            cursor: pointer;
+            transform: translate(-50%, -50%);
+            z-index: 10;
+            animation: pulse 2s infinite;
+        }
+        
+        .hotspot::after {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 8px;
+            height: 8px;
+            background: white;
+            border-radius: 50%;
+        }
+        
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(76, 201, 240, 0.7); }
+            70% { box-shadow: 0 0 0 10px rgba(76, 201, 240, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(76, 201, 240, 0); }
+        }
+        
+        .hidden {
+            display: none !important;
+        }
+        
+        /* 响应式设计 */
+        @media (max-width: 768px) {
+            #controls {
+                bottom: 20px;
+                padding: 10px 20px;
+            }
+            
+            .control-btn {
+                width: 35px;
+                height: 35px;
+                font-size: 16px;
+            }
+            
+            #instructions {
+                font-size: 12px;
+                max-width: 250px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <div id="viewer-container"></div>
+        
+        <div id="instructions">
+            <h3>🏠 全景看房指南</h3>
+            <p>• 鼠标拖拽：旋转视角</p>
+            <p>• 鼠标滚轮：缩放画面</p>
+            <p>• 点击热点：查看细节</p>
+            <p>• 下方按钮：场景控制</p>
+        </div>
+        
+        <div id="controls">
+            <button class="control-btn" id="auto-rotate" title="自动旋转">↻</button>
+            <button class="control-btn" id="reset-view" title="重置视角">⟲</button>
+            <button class="control-btn" id="fullscreen" title="全屏模式">⛶</button>
+            <button class="control-btn" id="vr-mode" title="VR模式">👓</button>
+        </div>
+        
+        <div id="scene-selector">
+            <h4>选择房间</h4>
+            <button class="scene-btn active" data-scene="living-room">客厅</button>
+            <button class="scene-btn" data-scene="bedroom">卧室</button>
+            <button class="scene-btn" data-scene="kitchen">厨房</button>
+            <button class="scene-btn" data-scene="bathroom">卫生间</button>
+        </div>
+        
+        <div id="loading">
+            <div class="loader"></div>
+            <p>加载全景图中...</p>
+            <p id="progress">0%</p>
+        </div>
+    </div>
+
+    <!-- 引入Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.min.js"></script>
+
+    <script>
+        // 全景查看器类
+        class PanoramaViewer {
+            constructor() {
+                this.scene = null;
+                this.camera = null;
+                this.renderer = null;
+                this.controls = null;
+                this.sphere = null;
+                
+                this.isAutoRotating = false;
+                this.autoRotateSpeed = 0.2;
+                this.currentScene = 'living-room';
+                
+                // 全景图资源
+                this.panoramas = {
+                    'living-room': 'https://images.unsplash.com/photo-1586023492125-27b2c045efd7?w=2048',
+                    'bedroom': 'https://images.unsplash.com/photo-1505693416388-ac5ce068fe85?w=2048',
+                    'kitchen': 'https://images.unsplash.com/photo-1556909114-f6e7ad7d3136?w=2048',
+                    'bathroom': 'https://images.unsplash.com/photo-1584620844583-8531a47c3117?w=2048'
+                };
+                
+                // 热点位置数据 (theta, phi, 描述)
+                this.hotspots = {
+                    'living-room': [
+                        { theta: 45, phi: 30, title: '沙发区域', description: '舒适的三座沙发' },
+                        { theta: 135, phi: 20, title: '电视墙', description: '65寸智能电视' },
+                        { theta: 270, phi: 10, title: '阳台', description: '南向观景阳台' }
+                    ],
+                    'bedroom': [
+                        { theta: 90, phi: 25, title: '双人床', description: '1.8米舒适大床' },
+                        { theta: 180, phi: 15, title: '衣柜', description: '定制整体衣柜' },
+                        { theta: 315, phi: 20, title: '书桌', description: '工作学习区域' }
+                    ]
+                };
+                
+                this.init();
+            }
+            
+            init() {
+                this.createScene();
+                this.createCamera();
+                this.createRenderer();
+                this.createControls();
+                this.loadPanorama(this.currentScene);
+                this.setupEventListeners();
+                this.animate();
+            }
+            
+            createScene() {
+                this.scene = new THREE.Scene();
+            }
+            
+            createCamera() {
+                this.camera = new THREE.PerspectiveCamera(
+                    75, 
+                    window.innerWidth / window.innerHeight, 
+                    0.1, 
+                    1000
+                );
+                this.camera.position.set(0, 0, 0.1);
+            }
+            
+            createRenderer() {
+                this.renderer = new THREE.WebGLRenderer({ 
+                    antialias: true 
+                });
+                this.renderer.setSize(window.innerWidth, window.innerHeight);
+                this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+                document.getElementById('viewer-container').appendChild(this.renderer.domElement);
+            }
+            
+            createControls() {
+                this.controls = new THREE.OrbitControls(this.camera, this.renderer.domElement);
+                this.controls.enableDamping = true;
+                this.controls.dampingFactor = 0.05;
+                this.controls.rotateSpeed = 0.5;
+                this.controls.enableZoom = true;
+                this.controls.enablePan = false;
+                this.controls.minDistance = 0.1;
+                this.controls.maxDistance = 2;
+            }
+            
+            loadPanorama(sceneName) {
+                // 显示加载界面
+                document.getElementById('loading').classList.remove('hidden');
+                
+                // 移除旧的球体
+                if (this.sphere) {
+                    this.scene.remove(this.sphere);
+                }
+                
+                // 移除旧的热点
+                this.removeHotspots();
+                
+                const loader = new THREE.TextureLoader();
+                
+                // 模拟加载进度
+                let progress = 0;
+                const progressInterval = setInterval(() => {
+                    progress += Math.random() * 10;
+                    if (progress >= 90) progress = 90;
+                    document.getElementById('progress').textContent = Math.round(progress) + '%';
+                }, 200);
+                
+                loader.load(
+                    this.panoramas[sceneName],
+                    (texture) => {
+                        clearInterval(progressInterval);
+                        document.getElementById('progress').textContent = '100%';
+                        
+                        // 创建球体几何体
+                        const geometry = new THREE.SphereGeometry(500, 60, 40);
+                        
+                        // 将图片映射到球体内侧
+                        geometry.scale(-1, 1, 1);
+                        
+                        const material = new THREE.MeshBasicMaterial({
+                            map: texture
+                        });
+                        
+                        this.sphere = new THREE.Mesh(geometry, material);
+                        this.scene.add(this.sphere);
+                        
+                        // 隐藏加载界面
+                        setTimeout(() => {
+                            document.getElementById('loading').classList.add('hidden');
+                        }, 500);
+                        
+                        // 添加热点
+                        this.addHotspots(sceneName);
+                    },
+                    (xhr) => {
+                        // 实际加载进度
+                        const percent = (xhr.loaded / xhr.total) * 100;
+                        document.getElementById('progress').textContent = Math.round(percent) + '%';
+                    },
+                    (error) => {
+                        console.error('加载全景图失败:', error);
+                        document.getElementById('progress').textContent = '加载失败';
+                    }
+                );
+                
+                this.currentScene = sceneName;
+            }
+            
+            addHotspots(sceneName) {
+                if (!this.hotspots[sceneName]) return;
+                
+                this.hotspots[sceneName].forEach((hotspot, index) => {
+                    // 将球坐标转换为三维坐标
+                    const phi = THREE.MathUtils.degToRad(90 - hotspot.phi);
+                    const theta = THREE.MathUtils.degToRad(hotspot.theta);
+                    
+                    const x = 490 * Math.sin(phi) * Math.cos(theta);
+                    const y = 490 * Math.cos(phi);
+                    const z = 490 * Math.sin(phi) * Math.sin(theta);
+                    
+                    // 创建热点DOM元素
+                    const hotspotElement = document.createElement('div');
+                    hotspotElement.className = 'hotspot';
+                    hotspotElement.style.left = '50%';
+                    hotspotElement.style.top = '50%';
+                    hotspotElement.setAttribute('data-title', hotspot.title);
+                    hotspotElement.setAttribute('data-description', hotspot.description);
+                    
+                    // 将3D坐标转换为屏幕坐标（简化版本）
+                    const vector = new THREE.Vector3(x, y, z);
+                    const canvas = this.renderer.domElement;
+                    
+                    hotspotElement.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        this.showHotspotInfo(hotspot.title, hotspot.description);
+                    });
+                    
+                    document.getElementById('viewer-container').appendChild(hotspotElement);
+                    
+                    // 更新热点位置
+                    const updateHotspotPosition = () => {
+                        vector.set(x, y, z);
+                        vector.project(this.camera);
+                        
+                        const xPos = (vector.x * 0.5 + 0.5) * canvas.clientWidth;
+                        const yPos = -(vector.y * 0.5 - 0.5) * canvas.clientHeight;
+                        
+                        hotspotElement.style.left = xPos + 'px';
+                        hotspotElement.style.top = yPos + 'px';
+                        
+                        // 只在热点可见时显示
+                        const isVisible = vector.z > -1 && vector.z < 1;
+                        hotspotElement.style.display = isVisible ? 'block' : 'none';
+                    };
+                    
+                    // 存储更新函数以便在动画循环中调用
+                    hotspotElement.updatePosition = updateHotspotPosition;
+                    this.hotspotElements = this.hotspotElements || [];
+                    this.hotspotElements.push(hotspotElement);
+                });
+            }
+            
+            removeHotspots() {
+                if (this.hotspotElements) {
+                    this.hotspotElements.forEach(element => {
+                        if (element.parentNode) {
+                            element.parentNode.removeChild(element);
+                        }
+                    });
+                    this.hotspotElements = [];
+                }
+            }
+            
+            showHotspotInfo(title, description) {
+                // 创建或显示信息框
+                let infoBox = document.getElementById('hotspot-info');
+                if (!infoBox) {
+                    infoBox = document.createElement('div');
+                    infoBox.id = 'hotspot-info';
+                    infoBox.style.cssText = `
+                        position: absolute;
+                        top: 50%;
+                        left: 50%;
+                        transform: translate(-50%, -50%);
+                        background: rgba(0, 0, 0, 0.9);
+                        padding: 20px;
+                        border-radius: 10px;
+                        backdrop-filter: blur(10px);
+                        border: 1px solid rgba(255, 255, 255, 0.2);
+                        max-width: 300px;
+                        z-index: 100;
+                    `;
+                    document.getElementById('container').appendChild(infoBox);
+                }
+                
+                infoBox.innerHTML = `
+                    <h3>${title}</h3>
+                    <p>${description}</p>
+                    <button onclick="this.parentNode.style.display='none'" 
+                            style="margin-top: 10px; padding: 5px 10px; background: #4cc9f0; border: none; border-radius: 5px; cursor: pointer;">
+                        关闭
+                    </button>
+                `;
+                infoBox.style.display = 'block';
+            }
+            
+            setupEventListeners() {
+                // 窗口大小调整
+                window.addEventListener('resize', () => this.onWindowResize());
+                
+                // 控制按钮
+                document.getElementById('auto-rotate').addEventListener('click', () => {
+                    this.isAutoRotating = !this.isAutoRotating;
+                    document.getElementById('auto-rotate').classList.toggle('active');
+                });
+                
+                document.getElementById('reset-view').addEventListener('click', () => {
+                    this.controls.reset();
+                });
+                
+                document.getElementById('fullscreen').addEventListener('click', () => {
+                    this.toggleFullscreen();
+                });
+                
+                document.getElementById('vr-mode').addEventListener('click', () => {
+                    this.enterVRMode();
+                });
+                
+                // 场景选择
+                document.querySelectorAll('.scene-btn').forEach(btn => {
+                    btn.addEventListener('click', (e) => {
+                        const scene = e.target.getAttribute('data-scene');
+                        this.switchScene(scene);
+                        
+                        // 更新激活状态
+                        document.querySelectorAll('.scene-btn').forEach(b => b.classList.remove('active'));
+                        e.target.classList.add('active');
+                    });
+                });
+            }
+            
+            switchScene(sceneName) {
+                if (this.panoramas[sceneName]) {
+                    this.loadPanorama(sceneName);
+                }
+            }
+            
+            onWindowResize() {
+                this.camera.aspect = window.innerWidth / window.innerHeight;
+                this.camera.updateProjectionMatrix();
+                this.renderer.setSize(window.innerWidth, window.innerHeight);
+            }
+            
+            toggleFullscreen() {
+                if (!document.fullscreenElement) {
+                    document.documentElement.requestFullscreen();
+                } else {
+                    document.exitFullscreen();
+                }
+            }
+            
+            enterVRMode() {
+                alert('VR模式需要WebXR支持。在现代浏览器中，您可以启用实验性WebXR功能来体验。');
+            }
+            
+            animate() {
+                requestAnimationFrame(() => this.animate());
+                
+                if (this.isAutoRotating) {
+                    this.controls.autoRotate = true;
+                    this.controls.autoRotateSpeed = this.autoRotateSpeed;
+                } else {
+                    this.controls.autoRotate = false;
+                }
+                
+                this.controls.update();
+                
+                // 更新热点位置
+                if (this.hotspotElements) {
+                    this.hotspotElements.forEach(element => {
+                        if (element.updatePosition) {
+                            element.updatePosition();
+                        }
+                    });
+                }
+                
+                this.renderer.render(this.scene, this.camera);
+            }
+        }
+
+        // 初始化全景查看器
+        let viewer;
+        window.addEventListener('DOMContentLoaded', () => {
+            viewer = new PanoramaViewer();
+        });
+
+        // 处理全屏变化
+        document.addEventListener('fullscreenchange', () => {
+            viewer.onWindowResize();
+        });
+    </script>
+</body>
+</html>
